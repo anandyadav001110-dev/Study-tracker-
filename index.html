@@ -1,594 +1,444 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B.Sc Nursing Study Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--navy:#14243a;--gold:#d5a83b;--cream:#f7f4ed;--ink:#1f2937;--muted:#667085;--white:#fff;--red:#b42318;--green:#087443}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--ink);font-family:Arial,sans-serif}
+header{background:var(--navy);color:white;padding:20px 16px}header h1{margin:0;font-size:22px}header p{margin:6px 0 0;color:#e7dfcf;font-size:13px}
+main{max-width:980px;margin:20px auto;padding:0 14px}.card{background:white;border:1px solid #e6e1d7;border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 3px 12px #14243a0b}
+h2{font-size:18px;margin:0 0 14px;color:var(--navy)}label{display:block;font-size:13px;font-weight:700;margin:10px 0 5px}
+input,select{width:100%;padding:12px;border:1px solid #d0d5dd;border-radius:9px;font-size:15px;background:white}
+button{border:0;border-radius:9px;padding:11px 15px;background:var(--navy);color:white;font-weight:700;cursor:pointer;margin:5px 5px 5px 0}
+button.gold{background:var(--gold);color:#241b08}button.light{background:#e9edf2;color:var(--navy)}button.red{background:#b42318}
+button:disabled{opacity:.45;cursor:not-allowed}.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.actions{display:flex;flex-wrap:wrap;gap:4px}.timer{text-align:center;font-size:42px;font-weight:800;letter-spacing:2px;color:var(--navy);padding:12px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.stat{background:#f7f8fa;padding:13px;border-radius:10px}.stat b{display:block;font-size:22px;color:var(--navy)}.stat span{font-size:12px;color:var(--muted)}
+.muted{color:var(--muted);font-size:13px}.message{padding:10px;border-radius:8px;background:#f2f4f7;margin-top:10px;font-size:13px;white-space:pre-wrap}.error{color:var(--red)}.success{color:var(--green)}
+.hidden{display:none!important}.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.tabs button{background:#e9edf2;color:var(--navy)}.tabs button.active{background:var(--gold)}
+@media(max-width:650px){.row{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.timer{font-size:34px}}
+</style>
+</head>
+<body>
+<header><h1>B.Sc Nursing Study Tracker</h1><p>Study time • Practice • Revision • Progress Report</p></header>
+<main>
+<section class="card" id="authCard">
+<h2>Student Login / Signup</h2>
+<p class="muted">Apne account se login karein. Har student ka progress uske account mein alag save hoga.</p>
+<div class="row">
+<div><label>Email</label><input id="email" type="email" autocomplete="email" placeholder="student@example.com"></div>
+<div><label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password"></div>
+</div>
+<div class="actions">
+<button onclick="signIn()">Login</button><button class="gold" onclick="signUp()">Create Account</button>
+<button class="light" onclick="resetPassword()">Forgot Password</button>
+</div>
+<div id="authMessage" class="message">Login ya signup karein.</div>
+</section>
 
-/* ==========================================
-   B.SC NURSING - STUDY PROGRESS SYSTEM
-   Requires an initialized Supabase client:
-   const supabase = window.supabaseClient;
-========================================== */
+<section id="appArea" class="hidden">
+<div class="card">
+<div class="actions" style="justify-content:space-between;align-items:center">
+<div><b id="userLabel">Student</b><div class="muted">Your personal study dashboard</div></div>
+<button class="light" onclick="signOut()">Logout</button>
+</div>
+</div>
 
-// ---------- GLOBAL TIMER VARIABLES ----------
+<div class="card">
+<h2>Study Timer</h2>
+<div class="row">
+<div><label>Subject</label><select id="subjectSelect"><option value="">Select subject</option></select></div>
+<div><label>Chapter</label><select id="chapterSelect"><option value="">Select chapter</option></select></div>
+</div>
+<div class="timer" id="studyTimer">00:00:00</div>
+<div class="actions" style="justify-content:center">
+<button class="gold" id="startBtn" onclick="startStudy()">Start</button>
+<button class="light" id="pauseBtn" onclick="pauseStudy()" disabled>Pause</button>
+<button class="light" id="resumeBtn" onclick="resumeStudy()" disabled>Resume</button>
+<button class="red" id="stopBtn" onclick="stopStudy()" disabled>Stop & Save</button>
+</div>
+<div id="studyMessage" class="message">Subject aur chapter select karke timer start karein.</div>
+</div>
 
+<div class="card">
+<h2>Study Activities</h2>
+<p class="muted">Pehle subject aur chapter select karein.</p>
+<div class="actions">
+<button onclick="recordQuestion(true)">Correct Question +1</button>
+<button class="light" onclick="recordQuestion(false)">Wrong Question +1</button>
+<button class="gold" onclick="recordRevision()">Revision Complete</button>
+<button class="light" onclick="recordChapterComplete()">Chapter Complete</button>
+</div>
+<div id="activityMessage" class="message">Activity save hone par yahan confirmation dikhega.</div>
+</div>
+
+<div class="card">
+<h2>Progress Report</h2>
+<div class="tabs">
+<button id="dailyTab" onclick="selectReport('daily')">Daily</button>
+<button id="weeklyTab" onclick="selectReport('weekly')">Weekly</button>
+<button id="monthlyTab" onclick="selectReport('monthly')">Monthly</button>
+<button id="totalTab" class="active" onclick="selectReport('total')">Lifetime</button>
+</div>
+<div class="stats">
+<div class="stat"><b id="studyHours">0</b><span>Study Hours</span></div>
+<div class="stat"><b id="questionsSolved">0</b><span>Questions Solved</span></div>
+<div class="stat"><b id="correctAnswers">0</b><span>Correct Answers</span></div>
+<div class="stat"><b id="wrongAnswers">0</b><span>Wrong Answers</span></div>
+<div class="stat"><b id="accuracy">0%</b><span>Accuracy</span></div>
+<div class="stat"><b id="testsAttempted">0</b><span>Mock Tests</span></div>
+<div class="stat"><b id="chaptersCompleted">0</b><span>Chapters Completed</span></div>
+<div class="stat"><b id="revisions">0</b><span>Revisions</span></div>
+</div>
+<div id="reportMessage" class="message">Progress load ho raha hai...</div>
+</div>
+</section>
+</main>
+
+<script>
+/* Supabase frontend configuration.
+   Publishable/anon key is intended for browser use.
+   Never put a service_role/secret key here. */
+const SUPABASE_URL = "https://wkbndwsksifywigivirz.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_KQzCjdQEfIsTTTbewBiCvA_X19I_YB0";
+
+const supabase = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
+
+let currentUser = null;
+let subjects = [];
+let chapters = [];
 let activeSessionId = null;
-let timerStartedAt = null;
-let sessionStartedAt = null;
-let pausedSeconds = 0;
-let isPaused = false;
+let sessionStartMs = null;
+let activeSecondsBeforePause = 0;
+let activeSegmentStartMs = null;
+let paused = false;
 let timerInterval = null;
+let currentReportRange = "total";
 
+const $ = id => document.getElementById(id);
+const show = (id, msg, isError=false) => {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = msg;
+  el.className = "message " + (isError ? "error" : "success");
+};
 
-// ---------- COMMON HELPERS ----------
-
-async function getLoggedInUser() {
-  if (typeof supabase === "undefined") {
-    throw new Error("Supabase client initialize nahi hua.");
-  }
-
-  const { data, error } = await supabase.auth.getUser();
-
+async function getUser() {
+  const {data, error} = await supabase.auth.getUser();
   if (error) throw error;
-  if (!data.user) throw new Error("Please login first.");
-
+  if (!data.user) throw new Error("Pehle login karein.");
   return data.user;
 }
 
-function showMessage(message) {
-  console.log(message);
-
-  const element = document.getElementById("studyMessage");
-
-  if (element) {
-    element.textContent = message;
-  }
-}
-
-function formatStudyTime(seconds) {
-  seconds = Math.max(0, Math.floor(seconds || 0));
-
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
-
-  return (
-    String(hours).padStart(2, "0") + ":" +
-    String(minutes).padStart(2, "0") + ":" +
-    String(secs).padStart(2, "0")
-  );
-}
-
-
-// ---------- TIMER DISPLAY ----------
-
-function getCurrentStudySeconds() {
-  if (!sessionStartedAt) return 0;
-
-  const now = Date.now();
-
-  let totalSeconds = Math.floor(
-    (now - sessionStartedAt) / 1000
-  );
-
-  let currentPause = 0;
-
-  if (isPaused && timerStartedAt === null) {
-    currentPause = Math.floor(
-      (now - pauseStartedAt) / 1000
-    );
-  }
-
-  return Math.max(
-    0,
-    totalSeconds - pausedSeconds - currentPause
-  );
-}
-
-let pauseStartedAt = null;
-
-function updateTimerDisplay() {
-  const display = document.getElementById("studyTimer");
-
-  if (display) {
-    display.textContent = formatStudyTime(
-      getCurrentStudySeconds()
-    );
-  }
-}
-
-function startTimerDisplay() {
-  clearInterval(timerInterval);
-
-  timerInterval = setInterval(() => {
-    updateTimerDisplay();
-  }, 1000);
-
-  updateTimerDisplay();
-}
-
-
-// ---------- START STUDY ----------
-
-async function startStudy(subjectId, chapterId) {
+async function signUp() {
   try {
-    const user = await getLoggedInUser();
-
-    if (activeSessionId) {
-      throw new Error("A study session is already active.");
-    }
-
-    const insertData = {
-      user_id: user.id,
-      subject_id: subjectId,
-      chapter_id: chapterId
-    };
-
-    const { data, error } = await supabase
-      .from("study_sessions")
-      .insert(insertData)
-      .select()
-      .single();
-
+    const email = $("email").value.trim();
+    const password = $("password").value;
+    if (!email || password.length < 6) throw new Error("Valid email aur kam se kam 6 character ka password daalein.");
+    const {data, error} = await supabase.auth.signUp({email, password});
     if (error) throw error;
-
-    activeSessionId = data.id;
-
-    sessionStartedAt = new Date(
-      data.started_at || Date.now()
-    ).getTime();
-
-    timerStartedAt = Date.now();
-    pausedSeconds = 0;
-    pauseStartedAt = null;
-    isPaused = false;
-
-    startTimerDisplay();
-
-    showMessage("Study timer started successfully.");
-
-    return data;
-
-  } catch (error) {
-    showMessage(error.message);
-    throw error;
-  }
+    show("authMessage", data.session
+      ? "Account ban gaya. Aap login ho gaye."
+      : "Signup request successful. Email confirmation aaye to inbox se verify karein.");
+    await checkSession();
+  } catch(e) { show("authMessage", e.message, true); }
 }
 
+async function signIn() {
+  try {
+    const email = $("email").value.trim();
+    const password = $("password").value;
+    const {error} = await supabase.auth.signInWithPassword({email, password});
+    if (error) throw error;
+    show("authMessage", "Login successful.");
+    await checkSession();
+  } catch(e) { show("authMessage", e.message, true); }
+}
 
-// ---------- PAUSE STUDY ----------
+async function resetPassword() {
+  try {
+    const email = $("email").value.trim();
+    if (!email) throw new Error("Pehle email daalein.");
+    const {error} = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: location.origin + location.pathname
+    });
+    if (error) throw error;
+    show("authMessage", "Password reset email bhej diya gaya.");
+  } catch(e) { show("authMessage", e.message, true); }
+}
+
+async function signOut() {
+  if (activeSessionId) {
+    const ok = confirm("Study timer chal raha hai. Logout karne se pehle session stop karein. Logout phir bhi karna hai?");
+    if (!ok) return;
+  }
+  await supabase.auth.signOut();
+  currentUser = null;
+  $("appArea").classList.add("hidden");
+  $("authCard").classList.remove("hidden");
+}
+
+async function checkSession() {
+  const {data, error} = await supabase.auth.getSession();
+  if (error) throw error;
+  currentUser = data.session?.user || null;
+  if (!currentUser) {
+    $("appArea").classList.add("hidden");
+    $("authCard").classList.remove("hidden");
+    return;
+  }
+  $("authCard").classList.add("hidden");
+  $("appArea").classList.remove("hidden");
+  $("userLabel").textContent = currentUser.email || "Student";
+  await loadSubjects();
+  await getStudyReport("total");
+}
+
+async function loadSubjects() {
+  const {data, error} = await supabase.from("subjects").select("*").order("id");
+  if (error) throw error;
+  subjects = data || [];
+  const select = $("subjectSelect");
+  select.innerHTML = '<option value="">Select subject</option>';
+  subjects.forEach(s => {
+    const opt = document.createElement("option");
+    opt.value = s.id;
+    opt.textContent = s.name || s.title || s.subject_name || ("Subject " + s.id);
+    select.appendChild(opt);
+  });
+  $("chapterSelect").innerHTML = '<option value="">Select chapter</option>';
+}
+
+async function loadChapters() {
+  const subjectId = $("subjectSelect").value;
+  $("chapterSelect").innerHTML = '<option value="">Select chapter</option>';
+  if (!subjectId) return;
+  const {data, error} = await supabase.from("chapters").select("*").eq("subject_id", subjectId).order("id");
+  if (error) throw error;
+  chapters = data || [];
+  chapters.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = c.title || c.name || c.chapter_name || ("Chapter " + c.id);
+    $("chapterSelect").appendChild(opt);
+  });
+}
+$("subjectSelect").addEventListener("change", () => loadChapters().catch(e => show("studyMessage", e.message, true)));
+
+function selectedIds() {
+  const subjectId = $("subjectSelect").value;
+  const chapterId = $("chapterSelect").value;
+  if (!subjectId || !chapterId) throw new Error("Subject aur chapter select karein.");
+  return {subjectId: Number(subjectId), chapterId: Number(chapterId)};
+}
+
+function formatTime(seconds) {
+  seconds = Math.max(0, Math.floor(seconds));
+  return [Math.floor(seconds/3600), Math.floor((seconds%3600)/60), seconds%60]
+    .map(n => String(n).padStart(2,"0")).join(":");
+}
+function elapsedStudySeconds() {
+  return activeSecondsBeforePause +
+    (activeSegmentStartMs ? Math.floor((Date.now()-activeSegmentStartMs)/1000) : 0);
+}
+function updateTimer() {
+  $("studyTimer").textContent = formatTime(elapsedStudySeconds());
+}
+function setTimerButtons(running, isPaused) {
+  $("startBtn").disabled = running;
+  $("pauseBtn").disabled = !running || isPaused;
+  $("resumeBtn").disabled = !running || !isPaused;
+  $("stopBtn").disabled = !running;
+}
+
+async function startStudy() {
+  try {
+    if (activeSessionId) throw new Error("Ek study session pehle se chal raha hai.");
+    const user = await getUser();
+    const ids = selectedIds();
+    const {data, error} = await supabase.from("study_sessions")
+      .insert({user_id:user.id, subject_id:ids.subjectId, chapter_id:ids.chapterId})
+      .select().single();
+    if (error) throw error;
+    activeSessionId = data.id;
+    sessionStartMs = data.started_at ? new Date(data.started_at).getTime() : Date.now();
+    activeSecondsBeforePause = 0;
+    activeSegmentStartMs = Date.now();
+    paused = false;
+    clearInterval(timerInterval);
+    timerInterval = setInterval(updateTimer, 1000);
+    setTimerButtons(true, false);
+    show("studyMessage", "Timer start ho gaya. Padhai shuru karein.");
+    updateTimer();
+  } catch(e) { show("studyMessage", e.message, true); }
+}
 
 function pauseStudy() {
-  if (!activeSessionId || isPaused) return;
-
-  pausedSeconds += Math.floor(
-    (Date.now() - timerStartedAt) / 1000
-  );
-
-  timerStartedAt = null;
-  pauseStartedAt = Date.now();
-  isPaused = true;
-
-  updateTimerDisplay();
-
-  showMessage("Study timer paused.");
+  if (!activeSessionId || paused) return;
+  activeSecondsBeforePause = elapsedStudySeconds();
+  activeSegmentStartMs = null;
+  paused = true;
+  setTimerButtons(true, true);
+  updateTimer();
+  show("studyMessage", "Timer pause hai.");
 }
-
-
-// ---------- RESUME STUDY ----------
 
 function resumeStudy() {
-  if (!activeSessionId || !isPaused) return;
-
-  if (pauseStartedAt) {
-    pausedSeconds += Math.floor(
-      (Date.now() - pauseStartedAt) / 1000
-    );
-  }
-
-  pauseStartedAt = null;
-  timerStartedAt = Date.now();
-  isPaused = false;
-
-  updateTimerDisplay();
-
-  showMessage("Study timer resumed.");
+  if (!activeSessionId || !paused) return;
+  activeSegmentStartMs = Date.now();
+  paused = false;
+  setTimerButtons(true, false);
+  show("studyMessage", "Timer resume ho gaya.");
 }
-
-
-// ---------- STOP AND SAVE STUDY ----------
 
 async function stopStudy() {
   try {
-    if (!activeSessionId) {
-      throw new Error("No active study session.");
-    }
-
-    if (isPaused && pauseStartedAt) {
-      pausedSeconds += Math.floor(
-        (Date.now() - pauseStartedAt) / 1000
-      );
-    }
-
-    const actualEnd = Date.now();
-
-    // Adjust end time to exclude paused time.
-    const effectiveEnd = new Date(
-      actualEnd - pausedSeconds * 1000
-    ).toISOString();
-
+    if (!activeSessionId) throw new Error("Koi active session nahi hai.");
+    const seconds = elapsedStudySeconds();
+    if (seconds <= 0) throw new Error("Study time zero hai. Thoda padhne ke baad stop karein.");
     const sessionId = activeSessionId;
-
-    const { data, error } = await supabase
-      .from("study_sessions")
-      .update({
-        ended_at: effectiveEnd
-      })
-      .eq("id", sessionId)
-      .select()
-      .single();
-
+    // Existing DB trigger calculates duration as ended_at - started_at.
+    // Set effective end time so paused time is excluded from duration_seconds.
+    const started = sessionStartMs || Date.now();
+    const effectiveEnd = new Date(started + seconds * 1000).toISOString();
+    const {data, error} = await supabase.from("study_sessions")
+      .update({ended_at: effectiveEnd}).eq("id", sessionId).select().single();
     if (error) throw error;
-
-    const savedSeconds = data.duration_seconds || 0;
-
     clearInterval(timerInterval);
-
-    activeSessionId = null;
-    timerStartedAt = null;
-    sessionStartedAt = null;
-    pausedSeconds = 0;
-    pauseStartedAt = null;
-    isPaused = false;
-
-    updateTimerDisplay();
-
-    showMessage(
-      "Study session saved: " +
-      formatStudyTime(savedSeconds)
-    );
-
-    return data;
-
-  } catch (error) {
-    showMessage(error.message);
-    throw error;
-  }
+    activeSessionId = null; sessionStartMs = null;
+    activeSecondsBeforePause = 0; activeSegmentStartMs = null; paused = false;
+    $("studyTimer").textContent = "00:00:00";
+    setTimerButtons(false, false);
+    show("studyMessage", "Study session save ho gaya. Database duration: " + formatTime(data.duration_seconds || seconds));
+    await getStudyReport(currentReportRange);
+  } catch(e) { show("studyMessage", e.message, true); }
 }
 
-
-// ---------- SAVE STUDY ACTIVITY ----------
-
-async function saveStudyActivity({
-  subjectId,
-  chapterId,
-  type,
-  isCorrect = null
-}) {
+async function saveActivity(type, isCorrect=null) {
+  const user = await getUser();
+  const ids = selectedIds();
+  const {error} = await supabase.from("study_activities").insert({
+    user_id:user.id, subject_id:ids.subjectId, chapter_id:ids.chapterId,
+    activity_type:type, is_correct:isCorrect
+  });
+  if (error) throw error;
+}
+async function recordQuestion(correct) {
   try {
-    const user = await getLoggedInUser();
-
-    const allowedTypes = [
-      "question_solved",
-      "chapter_completed",
-      "revision_completed"
-    ];
-
-    if (!allowedTypes.includes(type)) {
-      throw new Error("Invalid activity type.");
-    }
-
-    const { data, error } = await supabase
-      .from("study_activities")
-      .insert({
-        user_id: user.id,
-        subject_id: subjectId,
-        chapter_id: chapterId,
-        activity_type: type,
-        is_correct: isCorrect
-      })
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    showMessage("Study activity saved.");
-
-    return data;
-
-  } catch (error) {
-    showMessage(error.message);
-    throw error;
-  }
+    await saveActivity("question_solved", correct);
+    show("activityMessage", correct ? "Correct question save ho gaya." : "Wrong question save ho gaya.");
+    await getStudyReport(currentReportRange);
+  } catch(e) { show("activityMessage", e.message, true); }
 }
-
-
-// ---------- SAVE MOCK TEST RESULT ----------
+async function recordRevision() {
+  try {
+    await saveActivity("revision_completed");
+    show("activityMessage", "Revision activity save ho gayi.");
+    await getStudyReport(currentReportRange);
+  } catch(e) { show("activityMessage", e.message, true); }
+}
+async function recordChapterComplete() {
+  try {
+    await saveActivity("chapter_completed");
+    show("activityMessage", "Chapter completion save ho gaya.");
+    await getStudyReport(currentReportRange);
+  } catch(e) { show("activityMessage", e.message, true); }
+}
 
 async function saveMockResult(result) {
-  try {
-    const user = await getLoggedInUser();
-
-    const { data, error } = await supabase
-      .from("mock_test_attempts")
-      .insert({
-        user_id: user.id,
-        test_name: result.testName,
-        total_questions: result.total,
-        attempted_questions: result.attempted,
-        correct_answers: result.correct,
-        wrong_answers: result.wrong,
-        score: result.score,
-        duration_seconds: result.duration
-      })
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    showMessage("Mock test result saved.");
-
-    return data;
-
-  } catch (error) {
-    showMessage(error.message);
-    throw error;
-  }
+  const user = await getUser();
+  const {error} = await supabase.from("mock_test_attempts").insert({
+    user_id:user.id, test_name:result.testName, total_questions:result.total,
+    attempted_questions:result.attempted, correct_answers:result.correct,
+    wrong_answers:result.wrong, score:result.score, duration_seconds:result.duration
+  });
+  if (error) throw error;
 }
-
-
-// ---------- LOAD STUDENT PROGRESS DATA ----------
 
 async function loadProgressData() {
-  const user = await getLoggedInUser();
-
-  const [
-    sessionsResult,
-    activitiesResult,
-    testsResult,
-    chaptersResult
-  ] = await Promise.all([
-
-    supabase
-      .from("study_sessions")
-      .select("*")
-      .eq("user_id", user.id),
-
-    supabase
-      .from("study_activities")
-      .select("*")
-      .eq("user_id", user.id),
-
-    supabase
-      .from("mock_test_attempts")
-      .select("*")
-      .eq("user_id", user.id),
-
-    supabase
-      .from("chapter_progress")
-      .select("*")
-      .eq("user_id", user.id)
-
+  const user = await getUser();
+  const requests = await Promise.all([
+    supabase.from("study_sessions").select("*").eq("user_id",user.id),
+    supabase.from("study_activities").select("*").eq("user_id",user.id),
+    supabase.from("mock_test_attempts").select("*").eq("user_id",user.id)
   ]);
-
-  if (sessionsResult.error) throw sessionsResult.error;
-  if (activitiesResult.error) throw activitiesResult.error;
-  if (testsResult.error) throw testsResult.error;
-  if (chaptersResult.error) throw chaptersResult.error;
-
-  return {
-    sessions: sessionsResult.data || [],
-    activities: activitiesResult.data || [],
-    tests: testsResult.data || [],
-    chapters: chaptersResult.data || []
-  };
+  requests.forEach(r => { if (r.error) throw r.error; });
+  return {sessions:requests[0].data||[], activities:requests[1].data||[], tests:requests[2].data||[]};
 }
-
-
-// ---------- CALCULATE PROGRESS ----------
 
 function calculateProgress(data) {
-  const studySeconds = data.sessions.reduce(
-    (sum, s) => sum + Number(s.duration_seconds || 0),
-    0
-  );
-
-  const practiceQuestions = data.activities.filter(
-    a => a.activity_type === "question_solved"
-  );
-
-  const testQuestions = data.tests.reduce(
-    (sum, t) => sum + Number(t.attempted_questions || 0),
-    0
-  );
-
-  const correctPractice = practiceQuestions.filter(
-    a => a.is_correct === true
-  ).length;
-
-  const correctTests = data.tests.reduce(
-    (sum, t) => sum + Number(t.correct_answers || 0),
-    0
-  );
-
-  const totalAttempted =
-    practiceQuestions.length + testQuestions;
-
-  const totalCorrect =
-    correctPractice + correctTests;
-
-  const accuracy = totalAttempted > 0
-    ? (totalCorrect / totalAttempted) * 100
-    : 0;
-
-  const chaptersCompleted = data.chapters.filter(
-    c => c.status === "completed"
-  ).length;
-
-  const revisions = data.activities.filter(
-    a => a.activity_type === "revision_completed"
-  ).length;
-
+  const seconds = data.sessions.reduce((n,s)=>n+Number(s.duration_seconds||0),0);
+  const practice = data.activities.filter(a=>a.activity_type==="question_solved");
+  const attemptedTests = data.tests.reduce((n,t)=>n+Number(t.attempted_questions||0),0);
+  const correctPractice = practice.filter(a=>a.is_correct===true).length;
+  const correctTests = data.tests.reduce((n,t)=>n+Number(t.correct_answers||0),0);
+  const attempted = practice.length + attemptedTests;
+  const correct = correctPractice + correctTests;
+  const completed = new Set(data.activities.filter(a=>a.activity_type==="chapter_completed").map(a=>String(a.chapter_id)).filter(Boolean)).size;
   return {
-    studyHours: +(studySeconds / 3600).toFixed(2),
-    studySeconds,
-    questionsSolved: totalAttempted,
-    correctAnswers: totalCorrect,
-    wrongAnswers: totalAttempted - totalCorrect,
-    accuracy: +accuracy.toFixed(2),
-    testsAttempted: data.tests.length,
-    chaptersCompleted,
-    revisions
+    studyHours:(seconds/3600).toFixed(2),
+    questionsSolved:attempted, correctAnswers:correct,
+    wrongAnswers:Math.max(0,attempted-correct),
+    accuracy:attempted ? ((correct/attempted)*100).toFixed(1)+"%" : "0%",
+    testsAttempted:data.tests.length, chaptersCompleted:completed,
+    revisions:data.activities.filter(a=>a.activity_type==="revision_completed").length
   };
 }
 
-
-// ---------- DAILY / WEEKLY / MONTHLY / TOTAL REPORT ----------
-
-function getDateRange(range) {
-  const now = new Date();
-  const start = new Date(now);
-
-  if (range === "daily") {
-    start.setHours(0, 0, 0, 0);
+function startOfRange(range) {
+  const d = new Date();
+  d.setHours(0,0,0,0);
+  if (range==="daily") return d;
+  if (range==="weekly") {
+    const day = d.getDay() || 7;
+    d.setDate(d.getDate()-day+1);
+    return d;
   }
-
-  else if (range === "weekly") {
-    const day = start.getDay() || 7;
-    start.setDate(start.getDate() - day + 1);
-    start.setHours(0, 0, 0, 0);
-  }
-
-  else if (range === "monthly") {
-    start.setDate(1);
-    start.setHours(0, 0, 0, 0);
-  }
-
-  else if (range === "total") {
-    return null;
-  }
-
-  return start;
+  if (range==="monthly") { d.setDate(1); return d; }
+  return null;
 }
-
-function filterByDate(items, dateField, startDate) {
-  if (!startDate) return items;
-
-  return items.filter(item => {
-    if (!item[dateField]) return false;
-
-    return new Date(item[dateField]) >= startDate;
-  });
+function inRange(row, field, start) {
+  return !start || (row[field] && new Date(row[field]) >= start);
 }
-
-async function getStudyReport(range = "total") {
-  const data = await loadProgressData();
-
-  const startDate = getDateRange(range);
-
-  if (startDate) {
-    data.sessions = filterByDate(
-      data.sessions,
-      "started_at",
-      startDate
-    );
-
-    data.activities = filterByDate(
-      data.activities,
-      "created_at",
-      startDate
-    );
-
-    data.tests = filterByDate(
-      data.tests,
-      "created_at",
-      startDate
-    );
-  }
-
-  const report = calculateProgress(data);
-
-  displayStudyReport(report);
-
-  return report;
-}
-
-
-// ---------- DISPLAY REPORT ON WEBSITE ----------
-
-function displayStudyReport(report) {
-  const values = {
-    studyHours: report.studyHours,
-    questionsSolved: report.questionsSolved,
-    correctAnswers: report.correctAnswers,
-    wrongAnswers: report.wrongAnswers,
-    accuracy: report.accuracy + "%",
-    testsAttempted: report.testsAttempted,
-    chaptersCompleted: report.chaptersCompleted,
-    revisions: report.revisions
-  };
-
-  Object.entries(values).forEach(([id, value]) => {
-    const element = document.getElementById(id);
-
-    if (element) {
-      element.textContent = value;
-    }
-  });
-}
-
-
-// ---------- REPORT BUTTON HELPER ----------
-
-async function showDailyReport() {
-  return getStudyReport("daily");
-}
-
-async function showWeeklyReport() {
-  return getStudyReport("weekly");
-}
-
-async function showMonthlyReport() {
-  return getStudyReport("monthly");
-}
-
-async function showTotalReport() {
-  return getStudyReport("total");
-}
-
-
-// ---------- LOAD REPORT ON PAGE OPEN ----------
-
-document.addEventListener("DOMContentLoaded", async () => {
+async function getStudyReport(range="total") {
   try {
-    await getStudyReport("total");
-  } catch (error) {
-    console.log("Progress report:", error.message);
+    currentReportRange = range;
+    const data = await loadProgressData();
+    const start = startOfRange(range);
+    const filtered = {
+      sessions:data.sessions.filter(x=>inRange(x,"started_at",start)),
+      activities:data.activities.filter(x=>inRange(x,"created_at",start)),
+      tests:data.tests.filter(x=>inRange(x,"created_at",start))
+    };
+    const report = calculateProgress(filtered);
+    Object.entries(report).forEach(([id,value])=>{ if ($(id)) $(id).textContent=value; });
+    $("reportMessage").textContent = range.toUpperCase() + " report updated.";
+    ["daily","weekly","monthly","total"].forEach(r=>{
+      $(r+"Tab").classList.toggle("active",r===range);
+    });
+    return report;
+  } catch(e) {
+    show("reportMessage", e.message, true);
+    throw e;
   }
+}
+async function selectReport(range) {
+  try { await getStudyReport(range); } catch(e) { console.error(e); }
+}
+
+supabase.auth.onAuthStateChange((_event, session) => {
+  // Defer network work outside auth callback to avoid locking auth operations.
+  setTimeout(() => checkSession().catch(e=>show("authMessage",e.message,true)), 0);
 });
-
-
-// ---------- MAKE FUNCTIONS AVAILABLE TO HTML ----------
-
-window.startStudy = startStudy;
-window.pauseStudy = pauseStudy;
-window.resumeStudy = resumeStudy;
-window.stopStudy = stopStudy;
-window.saveStudyActivity = saveStudyActivity;
-window.saveMockResult = saveMockResult;
-window.getStudyReport = getStudyReport;
-window.showDailyReport = showDailyReport;
-window.showWeeklyReport = showWeeklyReport;
-window.showMonthlyReport = showMonthlyReport;
-window.showTotalReport = showTotalReport;
-<div id="studyTimer">00:00:00</div>
-
-<button onclick="startStudy(1, 1)">Start</button>
-<button onclick="pauseStudy()">Pause</button>
-<button onclick="resumeStudy()">Resume</button>
-<button onclick="stopStudy()">Stop</button>
-
-<p id="studyMessage"></p>
-<p>Study Hours: <span id="studyHours">0</span></p>
-<p>Questions: <span id="questionsSolved">0</span></p>
-<p>Correct: <span id="correctAnswers">0</span></p>
-<p>Wrong: <span id="wrongAnswers">0</span></p>
-<p>Accuracy: <span id="accuracy">0%</span></p>
-<p>Mock Tests: <span id="testsAttempted">0</span></p>
-<p>Chapters: <span id="chaptersCompleted">0</span></p>
-<p>Revisions: <span id="revisions">0</span></p>
+window.addEventListener("DOMContentLoaded", () => {
+  checkSession().catch(e=>show("authMessage",e.message,true));
+});
+</script>
+</body>
+</html>
