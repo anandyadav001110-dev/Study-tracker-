@@ -1,0 +1,198 @@
+
+// STUDY PROGRESS CALCULATION
+
+function calculateProgress(data) {
+
+  const studySeconds = data.sessions.reduce(
+    (sum, s) => sum + (s.duration_seconds || 0), 0
+  );
+
+  const practiceQuestions = data.activities.filter(
+    a => a.activity_type === "question_solved"
+  );
+
+  const testQuestions = data.tests.reduce(
+    (sum, t) => sum + t.attempted_questions, 0
+  );
+
+  const correctPractice = practiceQuestions.filter(
+    a => a.is_correct === true
+  ).length;
+
+  const correctTests = data.tests.reduce(
+    (sum, t) => sum + t.correct_answers, 0
+  );
+
+  const totalAttempted =
+    practiceQuestions.length + testQuestions;
+
+  const totalCorrect =
+    correctPractice + correctTests;
+
+  const accuracy = totalAttempted > 0
+    ? (totalCorrect / totalAttempted) * 100
+    : 0;
+
+  const chaptersCompleted = data.chapters.filter(
+    c => c.status === "completed"
+  ).length;
+
+  const revisions = data.activities.filter(
+    a => a.activity_type === "revision_completed"
+  ).length;
+
+  return {
+    studyHours: +(studySeconds / 3600).toFixed(2),
+    questionsSolved: totalAttempted,
+    correctAnswers: totalCorrect,
+    wrongAnswers: totalAttempted - totalCorrect,
+    accuracy: +accuracy.toFixed(2),
+    testsAttempted: data.tests.length,
+    chaptersCompleted,
+    revisions
+  };
+}
+// Requires an initialized Supabase client
+// named supabase and an authenticated student.
+
+let activeSessionId = null;
+let timerStartedAt = null;
+let pausedSeconds = 0;
+let isPaused = false;
+
+async function startStudy(subjectId, chapterId) {
+
+  const { data: { user } } = await supabase.auth.getUser();
+
+  if (!user) throw new Error("Please login first");
+
+  const { data, error } = await supabase
+    .from("study_sessions")
+    .insert({
+      user_id: user.id,
+      subject_id: subjectId,
+      chapter_id: chapterId
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  activeSessionId = data.id;
+  timerStartedAt = Date.now();
+  pausedSeconds = 0;
+  isPaused = false;
+
+  return data;
+}
+
+function pauseStudy() {
+  if (!timerStartedAt || isPaused) return;
+
+  pausedSeconds += Math.floor(
+    (Date.now() - timerStartedAt) / 1000
+  );
+
+  timerStartedAt = null;
+  isPaused = true;
+}
+
+function resumeStudy() {
+  if (!isPaused) return;
+
+  timerStartedAt = Date.now();
+  isPaused = false;
+}
+
+async function stopStudy() {
+
+  if (!activeSessionId) return;
+
+  if (timerStartedAt) {
+    pausedSeconds += Math.floor(
+      (Date.now() - timerStartedAt) / 1000
+    );
+  }
+
+  const { error } = await supabase
+    .from("study_sessions")
+    .update({ ended_at: new Date().toISOString() })
+    .eq("id", activeSessionId);
+
+  if (error) throw error;
+
+  activeSessionId = null;
+  timerStartedAt = null;
+  pausedSeconds = 0;
+  isPaused = false;
+}
+async function saveStudyActivity({
+  subjectId,
+  chapterId,
+  type,
+  isCorrect = null
+}) {
+
+  const { data: { user } } =
+    await supabase.auth.getUser();
+
+  if (!user) throw new Error("Login required");
+
+  const { error } = await supabase
+    .from("study_activities")
+    .insert({
+      user_id: user.id,
+      subject_id: subjectId,
+      chapter_id: chapterId,
+      activity_type: type,
+      is_correct: isCorrect
+    });
+
+  if (error) throw error;
+}
+
+// Examples:
+
+// Correct question
+// saveStudyActivity({
+//   subjectId: 1,
+//   chapterId: 2,
+//   type: "question_solved",
+//   isCorrect: true
+// });
+
+// Revision completed
+// saveStudyActivity({
+//   subjectId: 1,
+//   chapterId: 2,
+//   type: "revision_completed"
+// });
+
+// Chapter completed
+// saveStudyActivity({
+//   subjectId: 1,
+//   chapterId: 2,
+//   type: "chapter_completed"
+// });
+async function saveMockResult(result) {
+
+  const { data: { user } } =
+    await supabase.auth.getUser();
+
+  if (!user) throw new Error("Login required");
+
+  const { error } = await supabase
+    .from("mock_test_attempts")
+    .insert({
+      user_id: user.id,
+      test_name: result.testName,
+      total_questions: result.total,
+      attempted_questions: result.attempted,
+      correct_answers: result.correct,
+      wrong_answers: result.wrong,
+      score: result.score,
+      duration_seconds: result.duration
+    });
+
+  if (error) throw error;
+}
