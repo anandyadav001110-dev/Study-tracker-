@@ -1,10 +1,391 @@
 
-// STUDY PROGRESS CALCULATION
+/* ==========================================
+   B.SC NURSING - STUDY PROGRESS SYSTEM
+   Requires an initialized Supabase client:
+   const supabase = window.supabaseClient;
+========================================== */
+
+// ---------- GLOBAL TIMER VARIABLES ----------
+
+let activeSessionId = null;
+let timerStartedAt = null;
+let sessionStartedAt = null;
+let pausedSeconds = 0;
+let isPaused = false;
+let timerInterval = null;
+
+
+// ---------- COMMON HELPERS ----------
+
+async function getLoggedInUser() {
+  if (typeof supabase === "undefined") {
+    throw new Error("Supabase client initialize nahi hua.");
+  }
+
+  const { data, error } = await supabase.auth.getUser();
+
+  if (error) throw error;
+  if (!data.user) throw new Error("Please login first.");
+
+  return data.user;
+}
+
+function showMessage(message) {
+  console.log(message);
+
+  const element = document.getElementById("studyMessage");
+
+  if (element) {
+    element.textContent = message;
+  }
+}
+
+function formatStudyTime(seconds) {
+  seconds = Math.max(0, Math.floor(seconds || 0));
+
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+
+  return (
+    String(hours).padStart(2, "0") + ":" +
+    String(minutes).padStart(2, "0") + ":" +
+    String(secs).padStart(2, "0")
+  );
+}
+
+
+// ---------- TIMER DISPLAY ----------
+
+function getCurrentStudySeconds() {
+  if (!sessionStartedAt) return 0;
+
+  const now = Date.now();
+
+  let totalSeconds = Math.floor(
+    (now - sessionStartedAt) / 1000
+  );
+
+  let currentPause = 0;
+
+  if (isPaused && timerStartedAt === null) {
+    currentPause = Math.floor(
+      (now - pauseStartedAt) / 1000
+    );
+  }
+
+  return Math.max(
+    0,
+    totalSeconds - pausedSeconds - currentPause
+  );
+}
+
+let pauseStartedAt = null;
+
+function updateTimerDisplay() {
+  const display = document.getElementById("studyTimer");
+
+  if (display) {
+    display.textContent = formatStudyTime(
+      getCurrentStudySeconds()
+    );
+  }
+}
+
+function startTimerDisplay() {
+  clearInterval(timerInterval);
+
+  timerInterval = setInterval(() => {
+    updateTimerDisplay();
+  }, 1000);
+
+  updateTimerDisplay();
+}
+
+
+// ---------- START STUDY ----------
+
+async function startStudy(subjectId, chapterId) {
+  try {
+    const user = await getLoggedInUser();
+
+    if (activeSessionId) {
+      throw new Error("A study session is already active.");
+    }
+
+    const insertData = {
+      user_id: user.id,
+      subject_id: subjectId,
+      chapter_id: chapterId
+    };
+
+    const { data, error } = await supabase
+      .from("study_sessions")
+      .insert(insertData)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    activeSessionId = data.id;
+
+    sessionStartedAt = new Date(
+      data.started_at || Date.now()
+    ).getTime();
+
+    timerStartedAt = Date.now();
+    pausedSeconds = 0;
+    pauseStartedAt = null;
+    isPaused = false;
+
+    startTimerDisplay();
+
+    showMessage("Study timer started successfully.");
+
+    return data;
+
+  } catch (error) {
+    showMessage(error.message);
+    throw error;
+  }
+}
+
+
+// ---------- PAUSE STUDY ----------
+
+function pauseStudy() {
+  if (!activeSessionId || isPaused) return;
+
+  pausedSeconds += Math.floor(
+    (Date.now() - timerStartedAt) / 1000
+  );
+
+  timerStartedAt = null;
+  pauseStartedAt = Date.now();
+  isPaused = true;
+
+  updateTimerDisplay();
+
+  showMessage("Study timer paused.");
+}
+
+
+// ---------- RESUME STUDY ----------
+
+function resumeStudy() {
+  if (!activeSessionId || !isPaused) return;
+
+  if (pauseStartedAt) {
+    pausedSeconds += Math.floor(
+      (Date.now() - pauseStartedAt) / 1000
+    );
+  }
+
+  pauseStartedAt = null;
+  timerStartedAt = Date.now();
+  isPaused = false;
+
+  updateTimerDisplay();
+
+  showMessage("Study timer resumed.");
+}
+
+
+// ---------- STOP AND SAVE STUDY ----------
+
+async function stopStudy() {
+  try {
+    if (!activeSessionId) {
+      throw new Error("No active study session.");
+    }
+
+    if (isPaused && pauseStartedAt) {
+      pausedSeconds += Math.floor(
+        (Date.now() - pauseStartedAt) / 1000
+      );
+    }
+
+    const actualEnd = Date.now();
+
+    // Adjust end time to exclude paused time.
+    const effectiveEnd = new Date(
+      actualEnd - pausedSeconds * 1000
+    ).toISOString();
+
+    const sessionId = activeSessionId;
+
+    const { data, error } = await supabase
+      .from("study_sessions")
+      .update({
+        ended_at: effectiveEnd
+      })
+      .eq("id", sessionId)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    const savedSeconds = data.duration_seconds || 0;
+
+    clearInterval(timerInterval);
+
+    activeSessionId = null;
+    timerStartedAt = null;
+    sessionStartedAt = null;
+    pausedSeconds = 0;
+    pauseStartedAt = null;
+    isPaused = false;
+
+    updateTimerDisplay();
+
+    showMessage(
+      "Study session saved: " +
+      formatStudyTime(savedSeconds)
+    );
+
+    return data;
+
+  } catch (error) {
+    showMessage(error.message);
+    throw error;
+  }
+}
+
+
+// ---------- SAVE STUDY ACTIVITY ----------
+
+async function saveStudyActivity({
+  subjectId,
+  chapterId,
+  type,
+  isCorrect = null
+}) {
+  try {
+    const user = await getLoggedInUser();
+
+    const allowedTypes = [
+      "question_solved",
+      "chapter_completed",
+      "revision_completed"
+    ];
+
+    if (!allowedTypes.includes(type)) {
+      throw new Error("Invalid activity type.");
+    }
+
+    const { data, error } = await supabase
+      .from("study_activities")
+      .insert({
+        user_id: user.id,
+        subject_id: subjectId,
+        chapter_id: chapterId,
+        activity_type: type,
+        is_correct: isCorrect
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    showMessage("Study activity saved.");
+
+    return data;
+
+  } catch (error) {
+    showMessage(error.message);
+    throw error;
+  }
+}
+
+
+// ---------- SAVE MOCK TEST RESULT ----------
+
+async function saveMockResult(result) {
+  try {
+    const user = await getLoggedInUser();
+
+    const { data, error } = await supabase
+      .from("mock_test_attempts")
+      .insert({
+        user_id: user.id,
+        test_name: result.testName,
+        total_questions: result.total,
+        attempted_questions: result.attempted,
+        correct_answers: result.correct,
+        wrong_answers: result.wrong,
+        score: result.score,
+        duration_seconds: result.duration
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    showMessage("Mock test result saved.");
+
+    return data;
+
+  } catch (error) {
+    showMessage(error.message);
+    throw error;
+  }
+}
+
+
+// ---------- LOAD STUDENT PROGRESS DATA ----------
+
+async function loadProgressData() {
+  const user = await getLoggedInUser();
+
+  const [
+    sessionsResult,
+    activitiesResult,
+    testsResult,
+    chaptersResult
+  ] = await Promise.all([
+
+    supabase
+      .from("study_sessions")
+      .select("*")
+      .eq("user_id", user.id),
+
+    supabase
+      .from("study_activities")
+      .select("*")
+      .eq("user_id", user.id),
+
+    supabase
+      .from("mock_test_attempts")
+      .select("*")
+      .eq("user_id", user.id),
+
+    supabase
+      .from("chapter_progress")
+      .select("*")
+      .eq("user_id", user.id)
+
+  ]);
+
+  if (sessionsResult.error) throw sessionsResult.error;
+  if (activitiesResult.error) throw activitiesResult.error;
+  if (testsResult.error) throw testsResult.error;
+  if (chaptersResult.error) throw chaptersResult.error;
+
+  return {
+    sessions: sessionsResult.data || [],
+    activities: activitiesResult.data || [],
+    tests: testsResult.data || [],
+    chapters: chaptersResult.data || []
+  };
+}
+
+
+// ---------- CALCULATE PROGRESS ----------
 
 function calculateProgress(data) {
-
   const studySeconds = data.sessions.reduce(
-    (sum, s) => sum + (s.duration_seconds || 0), 0
+    (sum, s) => sum + Number(s.duration_seconds || 0),
+    0
   );
 
   const practiceQuestions = data.activities.filter(
@@ -12,7 +393,8 @@ function calculateProgress(data) {
   );
 
   const testQuestions = data.tests.reduce(
-    (sum, t) => sum + t.attempted_questions, 0
+    (sum, t) => sum + Number(t.attempted_questions || 0),
+    0
   );
 
   const correctPractice = practiceQuestions.filter(
@@ -20,7 +402,8 @@ function calculateProgress(data) {
   ).length;
 
   const correctTests = data.tests.reduce(
-    (sum, t) => sum + t.correct_answers, 0
+    (sum, t) => sum + Number(t.correct_answers || 0),
+    0
   );
 
   const totalAttempted =
@@ -43,6 +426,7 @@ function calculateProgress(data) {
 
   return {
     studyHours: +(studySeconds / 3600).toFixed(2),
+    studySeconds,
     questionsSolved: totalAttempted,
     correctAnswers: totalCorrect,
     wrongAnswers: totalAttempted - totalCorrect,
@@ -52,147 +436,159 @@ function calculateProgress(data) {
     revisions
   };
 }
-// Requires an initialized Supabase client
-// named supabase and an authenticated student.
 
-let activeSessionId = null;
-let timerStartedAt = null;
-let pausedSeconds = 0;
-let isPaused = false;
 
-async function startStudy(subjectId, chapterId) {
+// ---------- DAILY / WEEKLY / MONTHLY / TOTAL REPORT ----------
 
-  const { data: { user } } = await supabase.auth.getUser();
+function getDateRange(range) {
+  const now = new Date();
+  const start = new Date(now);
 
-  if (!user) throw new Error("Please login first");
+  if (range === "daily") {
+    start.setHours(0, 0, 0, 0);
+  }
 
-  const { data, error } = await supabase
-    .from("study_sessions")
-    .insert({
-      user_id: user.id,
-      subject_id: subjectId,
-      chapter_id: chapterId
-    })
-    .select()
-    .single();
+  else if (range === "weekly") {
+    const day = start.getDay() || 7;
+    start.setDate(start.getDate() - day + 1);
+    start.setHours(0, 0, 0, 0);
+  }
 
-  if (error) throw error;
+  else if (range === "monthly") {
+    start.setDate(1);
+    start.setHours(0, 0, 0, 0);
+  }
 
-  activeSessionId = data.id;
-  timerStartedAt = Date.now();
-  pausedSeconds = 0;
-  isPaused = false;
+  else if (range === "total") {
+    return null;
+  }
 
-  return data;
+  return start;
 }
 
-function pauseStudy() {
-  if (!timerStartedAt || isPaused) return;
+function filterByDate(items, dateField, startDate) {
+  if (!startDate) return items;
 
-  pausedSeconds += Math.floor(
-    (Date.now() - timerStartedAt) / 1000
-  );
+  return items.filter(item => {
+    if (!item[dateField]) return false;
 
-  timerStartedAt = null;
-  isPaused = true;
+    return new Date(item[dateField]) >= startDate;
+  });
 }
 
-function resumeStudy() {
-  if (!isPaused) return;
+async function getStudyReport(range = "total") {
+  const data = await loadProgressData();
 
-  timerStartedAt = Date.now();
-  isPaused = false;
-}
+  const startDate = getDateRange(range);
 
-async function stopStudy() {
+  if (startDate) {
+    data.sessions = filterByDate(
+      data.sessions,
+      "started_at",
+      startDate
+    );
 
-  if (!activeSessionId) return;
+    data.activities = filterByDate(
+      data.activities,
+      "created_at",
+      startDate
+    );
 
-  if (timerStartedAt) {
-    pausedSeconds += Math.floor(
-      (Date.now() - timerStartedAt) / 1000
+    data.tests = filterByDate(
+      data.tests,
+      "created_at",
+      startDate
     );
   }
 
-  const { error } = await supabase
-    .from("study_sessions")
-    .update({ ended_at: new Date().toISOString() })
-    .eq("id", activeSessionId);
+  const report = calculateProgress(data);
 
-  if (error) throw error;
+  displayStudyReport(report);
 
-  activeSessionId = null;
-  timerStartedAt = null;
-  pausedSeconds = 0;
-  isPaused = false;
-}
-async function saveStudyActivity({
-  subjectId,
-  chapterId,
-  type,
-  isCorrect = null
-}) {
-
-  const { data: { user } } =
-    await supabase.auth.getUser();
-
-  if (!user) throw new Error("Login required");
-
-  const { error } = await supabase
-    .from("study_activities")
-    .insert({
-      user_id: user.id,
-      subject_id: subjectId,
-      chapter_id: chapterId,
-      activity_type: type,
-      is_correct: isCorrect
-    });
-
-  if (error) throw error;
+  return report;
 }
 
-// Examples:
 
-// Correct question
-// saveStudyActivity({
-//   subjectId: 1,
-//   chapterId: 2,
-//   type: "question_solved",
-//   isCorrect: true
-// });
+// ---------- DISPLAY REPORT ON WEBSITE ----------
 
-// Revision completed
-// saveStudyActivity({
-//   subjectId: 1,
-//   chapterId: 2,
-//   type: "revision_completed"
-// });
+function displayStudyReport(report) {
+  const values = {
+    studyHours: report.studyHours,
+    questionsSolved: report.questionsSolved,
+    correctAnswers: report.correctAnswers,
+    wrongAnswers: report.wrongAnswers,
+    accuracy: report.accuracy + "%",
+    testsAttempted: report.testsAttempted,
+    chaptersCompleted: report.chaptersCompleted,
+    revisions: report.revisions
+  };
 
-// Chapter completed
-// saveStudyActivity({
-//   subjectId: 1,
-//   chapterId: 2,
-//   type: "chapter_completed"
-// });
-async function saveMockResult(result) {
+  Object.entries(values).forEach(([id, value]) => {
+    const element = document.getElementById(id);
 
-  const { data: { user } } =
-    await supabase.auth.getUser();
-
-  if (!user) throw new Error("Login required");
-
-  const { error } = await supabase
-    .from("mock_test_attempts")
-    .insert({
-      user_id: user.id,
-      test_name: result.testName,
-      total_questions: result.total,
-      attempted_questions: result.attempted,
-      correct_answers: result.correct,
-      wrong_answers: result.wrong,
-      score: result.score,
-      duration_seconds: result.duration
-    });
-
-  if (error) throw error;
+    if (element) {
+      element.textContent = value;
+    }
+  });
 }
+
+
+// ---------- REPORT BUTTON HELPER ----------
+
+async function showDailyReport() {
+  return getStudyReport("daily");
+}
+
+async function showWeeklyReport() {
+  return getStudyReport("weekly");
+}
+
+async function showMonthlyReport() {
+  return getStudyReport("monthly");
+}
+
+async function showTotalReport() {
+  return getStudyReport("total");
+}
+
+
+// ---------- LOAD REPORT ON PAGE OPEN ----------
+
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    await getStudyReport("total");
+  } catch (error) {
+    console.log("Progress report:", error.message);
+  }
+});
+
+
+// ---------- MAKE FUNCTIONS AVAILABLE TO HTML ----------
+
+window.startStudy = startStudy;
+window.pauseStudy = pauseStudy;
+window.resumeStudy = resumeStudy;
+window.stopStudy = stopStudy;
+window.saveStudyActivity = saveStudyActivity;
+window.saveMockResult = saveMockResult;
+window.getStudyReport = getStudyReport;
+window.showDailyReport = showDailyReport;
+window.showWeeklyReport = showWeeklyReport;
+window.showMonthlyReport = showMonthlyReport;
+window.showTotalReport = showTotalReport;
+<div id="studyTimer">00:00:00</div>
+
+<button onclick="startStudy(1, 1)">Start</button>
+<button onclick="pauseStudy()">Pause</button>
+<button onclick="resumeStudy()">Resume</button>
+<button onclick="stopStudy()">Stop</button>
+
+<p id="studyMessage"></p>
+<p>Study Hours: <span id="studyHours">0</span></p>
+<p>Questions: <span id="questionsSolved">0</span></p>
+<p>Correct: <span id="correctAnswers">0</span></p>
+<p>Wrong: <span id="wrongAnswers">0</span></p>
+<p>Accuracy: <span id="accuracy">0%</span></p>
+<p>Mock Tests: <span id="testsAttempted">0</span></p>
+<p>Chapters: <span id="chaptersCompleted">0</span></p>
+<p>Revisions: <span id="revisions">0</span></p>
