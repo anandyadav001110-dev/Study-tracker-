@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>B.Sc Nursing Study Tracker</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 <style>
 :root{--navy:#14243a;--gold:#d5a83b;--cream:#f7f4ed;--ink:#1f2937;--muted:#667085;--white:#fff;--red:#b42318;--green:#087443}
 *{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--ink);font-family:Arial,sans-serif}
@@ -105,6 +106,16 @@ button:disabled{opacity:.45;cursor:not-allowed}.row{display:grid;grid-template-c
 const SUPABASE_URL = "https://wkbndwsksifywigivirz.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_KQzCjdQEfIsTTTbewBiCvA_X19I_YB0";
 
+if (!window.supabase || typeof window.supabase.createClient !== "function") {
+  document.addEventListener("DOMContentLoaded", () => {
+    const message = document.getElementById("authMessage");
+    if (message) {
+      message.textContent = "Supabase library load nahi hui. Internet connection check karke page refresh karein.";
+      message.className = "message error";
+    }
+  });
+  throw new Error("Supabase JS library unavailable: both CDN sources failed.");
+}
 const supabase = window.supabase.createClient(
   SUPABASE_URL,
   SUPABASE_PUBLISHABLE_KEY
